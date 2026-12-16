@@ -40,13 +40,20 @@ npx vitest run unit/capabilities.test.js   # single file (path relative to tests
 ```
 > The committed `tests/package.json` `test` script hardcodes Unix paths (`NODE_PATH=/tmp/node_modules …`) — a shared-install workaround from upstream. On Windows (or anywhere), ignore it and use the `npx vitest` form above; `vitest.config.js` resolves the `open-sse`/`@/` aliases from the repo root regardless of where vitest lives.
 >
-> **The suite is NOT expected to be all-green on a plain checkout.** ~938 pass, ~64 fail. Judge regressions with `tests/__baseline__/verify-no-regression.mjs`, not a raw run. Expected red:
-> - 26 catalogued in `tests/__baseline__/known-fails.txt` (rtk, oauth-cursor-auto-import, translator-request-normalization, …).
-> - `unit/embeddings.cloud.test.js` imports `cloud/src/handlers/embeddings.js` — the `cloud/` worker dir is **not in this repo**, so it always fails here.
-> - `unit/xai-oauth-service.test.js` times out (5s) when the xAI endpoint-discovery fetch isn't reachable/mocked.
-> - `real/*.real.test.js` make live provider calls — need credentials, skip otherwise.
+> **The suite is NOT expected to be all-green on a plain checkout.** Measured 2026-12-15 at v0.6.3 (fork merge `f9967351`): 5464 tests — 5311 pass, 51 fail, 101 skip, 1 todo. Judge regressions with `tests/__baseline__/verify-no-regression.mjs`, not a raw run.
+>
+> That gate diffs exact `file :: test name` keys against `tests/__baseline__/known-fails.txt` (53 entries, each group commented with its cause). It reports red-but-unlisted tests as regressions and baseline entries that now pass as stale, so the baseline cannot rot silently. It also checks **file-level** status, because a suite that fails to load emits no assertion and is invisible to a per-test diff.
+>
+> Expected red:
+> - Golden snapshots that bake in both the release version and the Node version of the host that captured them (`.nvmrc` pins node 22.23.4; a host on 24.x turns them red on every bump).
+> - Live endpoints with no mocks, an unresolvable proxy host, macOS-only Cursor-DB assumptions, credential-refresh and stub drift, translator expectations not re-established after the June refactor (`9532ec80`), and tests that assert on source text.
+> - 3 suites that fail to LOAD: `db-benchmark` needs an undeclared `lowdb`, `embeddings.cloud` needs the absent `cloud/` worker dir, `nvidia-params` is written against `node:test` so vitest collects nothing from it.
+> - `real/*.real.test.js` make live provider calls — they skip without credentials (that is most of the 101 skips).
+> - `npm rebuild better-sqlite3` after installing: the native binding is not built by `npm install` here, and `unit/request-details-tab.test.js` then fails on the missing binding rather than on code.
+>
+> None of the assertion failures is attributable to this fork: the same 17 files were run at upstream/master (v0.6.3, no fork commits) against the fork's node_modules and produced the identical set.
 - `*.real.test.js` under `tests/translator/real/` make live provider calls — skip unless credentials are set.
-- Regression baselines: `tests/__baseline__/verify-*.mjs` compare against committed snapshots (providers, aliases, OAuth URLs). Run these after touching provider registry / alias logic.
+- Regression baselines: `tests/__baseline__/verify-*.mjs` compare against committed snapshots (providers, aliases, OAuth URLs). Run these after touching provider registry / alias logic. `verify-no-regression.mjs` takes a vitest JSON path: `npm test -- --reporter=json --outputFile=/tmp/r.json && node tests/__baseline__/verify-no-regression.mjs /tmp/r.json`.
 
 ## Architecture
 
